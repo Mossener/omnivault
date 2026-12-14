@@ -63,6 +63,28 @@ TOOLS_SPEC = [
             },
         },
     },
+    {
+        "name": "get_document",
+        "description": "Fetch full content of a document by its ID.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "list_tags",
+        "description": "List all tags in the local OmniVault with document counts.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "export_daily_markdown",
+        "description": "Generate a Markdown daily summary of human + agent searches and archived knowledge.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"day": {"type": "string"}},
+        },
+    },
 ]
 
 
@@ -116,6 +138,13 @@ def handle_rpc_request(store: VaultStore, req: dict[str, Any]) -> dict[str, Any]
             elif name == "get_daily_digest":
                 digest = store.daily_digest(args.get("day"))
                 payload = json.dumps(digest, ensure_ascii=False, indent=2)
+            elif name == "get_document":
+                doc = store.get_document(int(args["id"]))
+                payload = json.dumps(doc or {"error": "not found"}, ensure_ascii=False, indent=2)
+            elif name == "list_tags":
+                payload = json.dumps(store.list_tags(), ensure_ascii=False, indent=2)
+            elif name == "export_daily_markdown":
+                payload = store.export_daily_markdown(args.get("day"))
             else:
                 return {
                     "jsonrpc": "2.0",

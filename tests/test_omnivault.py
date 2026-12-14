@@ -84,6 +84,21 @@ class TestOmniVault(unittest.TestCase):
             self.assertEqual(len(hits), 1)
             self.assertEqual(hits[0]["source_type"], "agent_finding")
 
+            doc_id = hits[0]["id"]
+            full_doc = store.get_document(doc_id)
+            self.assertIsNotNone(full_doc)
+            self.assertIn("UVR-MDX-NET", full_doc["content"])
+
+            tags = store.list_tags()
+            self.assertTrue(any(t["tag"] == "audio" for t in tags))
+
+            md = store.export_daily_markdown()
+            self.assertIn("OmniVault 每日知识与搜索日报", md)
+            self.assertIn("MDX-Net Vocal Separation", md)
+
+            self.assertTrue(store.delete_document(doc_id))
+            self.assertIsNone(store.get_document(doc_id))
+
 
 if __name__ == "__main__":
     unittest.main()

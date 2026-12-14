@@ -324,3 +324,62 @@ class VaultStore:
             ],
             "today_searches": [dict(r) for r in logs],
         }
+
+    def get_document(self, doc_id: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            r = conn.execute(
+                "SELECT id, title, content, source_type, source_ref, tags_json, day, created_at, updated_at FROM documents WHERE id = ?",
+                (doc_id,),
+            ).fetchone()
+        if not r:
+            return None
+        return {
+            "id": int(r["id"]),
+            "title": r["title"],
+            "content": r["content"],
+            "source_type": r["source_type"],
+            "source_ref": r["source_ref"],
+            "tags": json.loads(r["tags_json"] or "[]"),
+            "day": r["day"],
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+
+    def delete_document(self, doc_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+            return cur.rowcount > 0
+
+    def list_tags(self) -> list[dict[str, Any]]:
+        counts: dict[str, int] = {}
+        with self._connect() as conn:
+            for r in conn.execute("SELECT tags_json FROM documents"):
+                for t in json.loads(r["tags_json"] or "[]"):
+                    counts[t] = counts.get(t, 0) + 1
+        return [{"tag": k, "count": v} for k, v in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
+
+    def export_daily_markdown(self, day: str | None = None) -> str:
+        d = self.daily_digest(day)
+        lines = [
+            f"# OmniVault 每日知识与搜索日报 ({d['day']})",
+            "",
+            f"- 知识库总文档：{d['total_documents']}",
+            f"- 今日新增沉淀：{len(d['today_documents'])}",
+            f"- 今日检索次数：{len(d['today_searches'])}",
+            "",
+            "## 今日新增沉淀",
+        ]
+        for doc in d["today_documents"]:
+            tags = ", ".join(doc["tags"]) if doc["tags"] else "untagged"
+            lines.append(f"- **[{doc['source_type']}] {doc['title']}** (`{tags}`)")
+            lines.append(f"  > {doc['preview'].replace(chr(10), ' ')}")
+        if not d["today_documents"]:
+            lines.append("- （今日暂无新增）")
+        lines.append("")
+        lines.append("## 今日检索记录（人类 + Agent）")
+        for log in d["today_searches"]:
+            icon = "Agent" if log["actor"] == "agent" else "Human"
+            lines.append(f"- `[{icon}]` {log['query']} — {log['hit_count']} 命中")
+        if not d["today_searches"]:
+            lines.append("- （今日暂无检索）")
+        return chr(10).join(lines) + chr(10)
