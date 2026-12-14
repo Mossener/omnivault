@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OmniVault — 本地知识与 Agent 每日搜索整合</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a27;
+      --panel-2: #1a2436;
+      --border: #26334d;
+      --text: #eef4ff;
+      --muted: #8a9bb8;
+      --accent: #38bdf8;
+      --accent-2: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at top left, #152238 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 28px 18px 60px;
+      display: flex;
+      justify-content: center;
+    }
+    .app { width: 100%; max-width: 1020px; display: flex; flex-direction: column; gap: 18px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 22px; background: linear-gradient(90deg, #fff, var(--accent)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .sub { color: var(--muted); font-size: 13px; }
+    .card { background: rgba(19, 26, 39, 0.92); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; }
+    .search-bar { display: flex; gap: 10px; }
+    input, textarea, select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    .search-bar input { flex: 1; }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.primary { background: linear-gradient(135deg, var(--accent), #0284c7); border: none; font-weight: 600; color: #05131f; }
+    .grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .hit { padding: 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--border); margin-bottom: 10px; }
+    .hit-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .hit h3 { margin: 0; font-size: 15px; }
+    .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: var(--accent); }
+    .tag.agent { background: rgba(167, 139, 250, 0.16); color: var(--accent-2); }
+    .snippet { font-size: 13px; color: var(--muted); margin: 6px 0 0; line-height: 1.5; white-space: pre-wrap; }
+    .form-col { display: flex; flex-direction: column; gap: 10px; }
+    .stat-row { display: flex; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .log-item { font-size: 12px; padding: 6px 0; border-bottom: 1px solid rgba(38, 51, 77, 0.6); display: flex; justify-content: space-between; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div>
+        <h1>OmniVault</h1>
+        <div class="sub">本地知识库 + 每日搜索整合 · 原生支持 AI Agent (MCP) 检索与结果回写</div>
+      </div>
+      <div class="sub" id="statBadge">加载中...</div>
+    </header>
+
+    <div class="card">
+      <div class="search-bar">
+        <input id="qInput" placeholder="搜索本地文档、今日笔记、或 AI Agent 曾帮你查过的结论..." />
+        <select id="typeFilter">
+          <option value="">全部来源</option>
+          <option value="agent_finding">Agent 沉淀</option>
+          <option value="local_file">本地文件</option>
+          <option value="daily_note">每日笔记</option>
+          <option value="web_clip">网页剪藏</option>
+        </select>
+        <button class="primary" id="searchBtn">搜索</button>
+      </div>
+      <div id="resultsBox" style="margin-top:14px;"></div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3 style="margin:0 0 12px; font-size:15px;">📅 今日搜索与知识沉淀</h3>
+        <div id="digestDocs"></div>
+        <h4 style="margin:16px 0 8px; font-size:13px; color:var(--muted);">今日检索记录（人类 + Agent）</h4>
+        <div id="digestLogs"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 12px; font-size:15px;">✍️ 快速沉淀 / 索引本地目录</h3>
+        <div class="form-col">
+          <input id="noteTitle" placeholder="标题（如：Agent 调研结论 / 每日摘录）" />
+          <textarea id="noteContent" rows="4" placeholder="粘贴搜索结论、代码片段或今日想法..."></textarea>
+          <input id="noteTags" placeholder="标签（逗号分隔，如：agent, rust, 音频）" />
+          <button class="primary" id="saveNoteBtn">保存到知识库</button>
+        </div>
+        <hr style="border:none; border-top:1px solid var(--border); margin:16px 0;" />
+        <div class="form-col">
+          <input id="folderInput" placeholder="输入本地文件夹路径进行增量索引（如 E:
+otes）" />
+          <button id="indexBtn">📂 扫描并索引目录</button>
+          <div class="sub" id="actionMsg"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    async function doSearch() {
+      const q = $("qInput").value.trim();
+      const st = $("typeFilter").value;
+      if (!q) { $("resultsBox").innerHTML = ""; return; }
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&source_type=${encodeURIComponent(st)}`);
+      const data = await res.json();
+      const box = $("resultsBox");
+      if (!data.hits.length) {
+        box.innerHTML = `<div class="sub">未找到与「${q}」相关的本地记录。</div>`;
+        loadDigest();
+        return;
+      }
+      box.innerHTML = data.hits.map((h) => `
+        <div class="hit">
+          <div class="hit-head">
+            <h3>${h.title}</h3>
+            <span class="tag ${h.source_type === "agent_finding" ? "agent" : ""}">${h.source_type}</span>
+          </div>
+          <div class="snippet">${h.snippet}</div>
+          <div class="stat-row"><span>${h.source_ref || h.created_at}</span></div>
+        </div>
+      `).join("");
+      loadDigest();
+    }
+
+    async function loadDigest() {
+      const res = await fetch("/api/digest");
+      const d = await res.json();
+      $("statBadge").textContent = `总文档：${d.total_documents} · 今日新增：${d.today_documents.length} · 今日检索：${d.today_searches.length}`;
+      $("digestDocs").innerHTML = d.today_documents.length
+        ? d.today_documents.map((doc) => `
+            <div class="hit">
+              <div class="hit-head">
+                <h3>${doc.title}</h3>
+                <span class="tag ${doc.source_type === "agent_finding" ? "agent" : ""}">${doc.source_type}</span>
+              </div>
+              <div class="snippet">${doc.preview}</div>
+            </div>
+          `).join("")
+        : `<div class="sub">今天还没有新沉淀的知识，右侧可以随手记一条或让 Agent 通过 MCP 写入。</div>`;
+      $("digestLogs").innerHTML = d.today_searches.length
+        ? d.today_searches.map((l) => `
+            <div class="log-item">
+              <span>${l.actor === "agent" ? "🤖" : "🧑"} ${l.query}</span>
+              <span class="sub">${l.hit_count} 命中</span>
+            </div>
+          `).join("")
+        : `<div class="sub">暂无检索记录</div>`;
+    }
+
+    $("searchBtn").addEventListener("click", doSearch);
+    $("qInput").addEventListener("keydown", (e) => { if (e.key === "Enter") doSearch(); });
+
+    $("saveNoteBtn").addEventListener("click", async () => {
+      const title = $("noteTitle").value.trim();
+      const content = $("noteContent").value.trim();
+      const tags = $("noteTags").value.split(",").map((s) => s.trim()).filter(Boolean);
+      if (!title || !content) return;
+      await fetch("/api/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, content, tags, source_type: "daily_note" }),
+      });
+      $("noteTitle").value = "";
+      $("noteContent").value = "";
+      $("noteTags").value = "";
+      $("actionMsg").textContent = "已保存到本地知识库！";
+      loadDigest();
+    });
+
+    $("indexBtn").addEventListener("click", async () => {
+      const folder = $("folderInput").value.trim();
+      if (!folder) return;
+      $("actionMsg").textContent = "正在扫描索引...";
+      const res = await fetch("/api/index", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder }),
+      });
+      const data = await res.json();
+      $("actionMsg").textContent = res.ok
+        ? `索引完成：新增/更新 ${data.indexed} 个文件（跳过 ${data.skipped}）`
+        : `索引失败：${data.error}`;
+      loadDigest();
+    });
+
+    loadDigest();
+  </script>
+</body>
+</html>
